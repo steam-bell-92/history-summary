@@ -1,9 +1,9 @@
-import subprocess
+﻿import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from src.git_engine import build_analysis
+from src.gitlens_zero.git_engine import build_analysis
 
 
 class ScenarioTestCase(unittest.TestCase):

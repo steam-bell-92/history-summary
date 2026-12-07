@@ -1,4 +1,4 @@
-from .main import main
+from .gitlens_zero.main import main
 
 
 if __name__ == "__main__":

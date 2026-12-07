@@ -1,6 +1,6 @@
-import unittest
+﻿import unittest
 
-from src.parser import merge_file_changes, parse_git_log_output, parse_name_status_output, parse_numstat_output
+from src.gitlens_zero.parser import merge_file_changes, parse_git_log_output, parse_name_status_output, parse_numstat_output
 
 
 LOG_OUTPUT = '''

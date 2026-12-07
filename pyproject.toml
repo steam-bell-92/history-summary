@@ -11,10 +11,11 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.scripts]
-gitlens = "src.main:main"
+gitlens = "gitlens_zero.main:main"
 
 [tool.setuptools]
-package-dir = {"" = "."}
+package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
-include = ["src*"]
+where = ["src"]
+include = ["gitlens_zero*"]

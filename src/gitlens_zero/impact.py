@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from .metrics import commit_metrics
 from .models import Commit, DomainFinding, FileChange, RiskAssessment
 
 # Keyword sets used to detect which engineering domain a change plausibly touches.
@@ -32,25 +33,30 @@ WIDE_CHANGE_THRESHOLD = 5  # files touched in a single commit
 MANY_COMMITS_THRESHOLD = 10  # commits in the analyzed range
 
 
-def detect_domain_findings(message: str, changes: list[FileChange]) -> list[DomainFinding]:
+def detect_domain_findings(
+    message: str,
+    changes: list[FileChange],
+    include_generated: bool = False,
+) -> list[DomainFinding]:
     """Detect engineering domains a single commit may affect, with evidence and confidence.
 
     Path-based evidence is treated as High confidence, because a changed path
     reflects an actual structural change. Commit-message wording alone is
     treated as Medium confidence, since message text can be loosely worded,
     aspirational, or unrelated to the actual diff. Changes flagged as
-    generated/build artifacts are never used as evidence.
+    generated/build artifacts are not used as evidence unless generated files
+    are explicitly included in the analysis.
     """
     message_tokens = _tokenize(message)
     findings: list[DomainFinding] = []
+    eligible_changes = changes if include_generated else [change for change in changes if not change.is_generated]
 
     for domain, terms in DOMAIN_PATTERNS.items():
         matched_paths = sorted(
             {
                 change.path
-                for change in changes
-                if not change.is_generated
-                and (_path_matches(change.path, terms) or _path_matches(change.old_path or "", terms))
+                for change in eligible_changes
+                if _path_matches(change.path, terms) or _path_matches(change.old_path or "", terms)
             }
         )
         matched_terms = sorted({term for term in terms if term.lower() in message_tokens})
@@ -99,7 +105,11 @@ def merge_domain_findings(per_commit_findings: list[DomainFinding]) -> list[Doma
     return [merged[domain] for domain in sorted(merged)]
 
 
-def assess_risk(domain_findings: list[DomainFinding], commits: list[Commit] | None = None) -> RiskAssessment:
+def assess_risk(
+    domain_findings: list[DomainFinding],
+    commits: list[Commit] | None = None,
+    include_generated: bool = False,
+) -> RiskAssessment:
     """Derive a qualitative Low/Medium/High potential-impact rating.
 
     This uses an explicit, documented formula rather than an opaque numeric
@@ -129,9 +139,24 @@ def assess_risk(domain_findings: list[DomainFinding], commits: list[Commit] | No
     commits = commits or []
     domains_by_name = {finding.domain: finding for finding in domain_findings}
 
-    large_commits = [commit for commit in commits if (commit.insertions + commit.deletions) > LARGE_DIFF_THRESHOLD]
-    wide_commits = [commit for commit in commits if commit.files_changed >= WIDE_CHANGE_THRESHOLD]
+    # Use effective metrics: generated/build artifacts are excluded unless
+    # explicitly included, and merge commits do not repeat churn that was
+    # already counted on their parent branches.
+    effective: list[tuple[Commit, int, int, int]] = []
+    for commit in commits:
+        files_changed, insertions, deletions = commit_metrics(commit, include_generated=include_generated)
+        effective.append((commit, files_changed, insertions, deletions))
+
+    large_commits = [commit for commit, _, insertions, deletions in effective if (insertions + deletions) > LARGE_DIFF_THRESHOLD]
+    wide_commits = [commit for commit, files_changed, _, _ in effective if files_changed >= WIDE_CHANGE_THRESHOLD]
     many_commits = len(commits) >= MANY_COMMITS_THRESHOLD
+
+    if not commits:
+        return RiskAssessment(
+            level="Low",
+            reasons=["No commits were available in the selected range, so no potential impact could be assessed."],
+            confidence="Low",
+        )
 
     high_risk_hits = [domains_by_name[name] for name in HIGH_RISK_DOMAINS if name in domains_by_name]
     high_risk_high_confidence = [finding for finding in high_risk_hits if finding.confidence == "High"]
@@ -192,6 +217,6 @@ def _path_matches(path: str, terms: list[str]) -> bool:
 
 
 def _tokenize(text: str) -> set[str]:
-    normalized = text.replace("\\", "/").lower()
-    normalized = re.sub(r"([a-z])([A-Z])", r"\1 \2", normalized)
-    return {token for token in re.split(r"[^a-z0-9]+", normalized) if token}
+    """Split text into lowercase tokens, preserving camelCase boundaries."""
+    with_boundaries = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text.replace("\\", "/"))
+    return {token.lower() for token in re.split(r"[^a-zA-Z0-9]+", with_boundaries) if token}

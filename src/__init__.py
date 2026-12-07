@@ -1,3 +1,6 @@
-"""GitLens Zero package."""
+"""Source tree for GitLens Zero.
 
-__all__ = ["cli", "git_engine", "parser", "analyzer", "classifier", "impact", "summary", "html_report", "models", "utils"]
+The installed package lives in :mod:`src.gitlens_zero` in a checkout and as
+:mod:`gitlens_zero` after installation. ``python -m src.main`` remains a
+supported zero-install entry point.
+"""

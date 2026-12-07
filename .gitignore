@@ -9,3 +9,8 @@ venv/
 .mypy_cache/
 .coverage
 reports/*.html
+
+*.egg-info/
+build/
+dist/
+templates/*.bak

@@ -1,177 +1,250 @@
 # GitLens Zero
 
-GitLens Zero is a zero-dependency Python CLI that inspects a Git repository and turns commit history into clear, evidence-based project insights. The application uses Git on the command line and Python's standard library only, so it stays compliant with the Zero Dependency Hackathon requirement.
+GitLens Zero is a zero-dependency Python CLI that turns a Git repository's history into clear, evidence-based project insight. It uses the system `git` binary through `subprocess` and only the Python standard library at runtime, so it works offline and has no third-party packages to install.
 
-## Project Overview
+It answers four different kinds of question, and keeps them deliberately separate:
 
-This tool analyzes a repository's commit history to produce:
-
-- commit and line statistics (commits, files, additions, deletions)
-- contributor summaries
-- file hotspot and changed-area analysis
-- commit classification (pattern-based, labeled as "detected")
-- heuristic engineering-domain findings, each with evidence and a confidence level
-- a qualitative, explainable potential-impact rating (Low / Medium / High)
-- transparent generated/build artifact detection and exclusion
-- fact-based, stats-driven narrative summaries
-- standalone HTML reporting
-- JSON output for scripting
-
-## Analytical Model: Facts, Detected Changes, Heuristics, and Potential Impact
-
-A core design goal of this tool is to never conflate "a file changed" with "an
-engineering domain was affected" with "this is risky." Every result is
-grouped into one of four kinds of claim, and the CLI and HTML report label
-each accordingly:
-
-| Layer | What it means | Where it comes from |
-| --- | --- | --- |
-| **Facts** | Directly observed from Git output. Cannot be wrong. | `commit_count`, `contributors`, `hotspots`, `changed_areas`, per-commit `insertions`/`deletions`/`files_changed` |
-| **Detected changes** | Pattern-based classification of the diff/message shape. | `categories` (Feature, Bug Fix, Refactor, Documentation, Test, Configuration, Security, Build Artifacts) |
-| **Heuristic interpretation** | An inference about which part of the *system* (not just which files) may be affected, with evidence and a confidence level. | `domain_findings` (Authentication, Database, API, Frontend, Tests, Documentation) |
-| **Potential impact** | A qualitative, explainable risk rating derived from an explicit formula over the layers above. Never a bare number. | `risk` (level, reasons, confidence) |
-
-### Risk formula
-
-`risk.level` is computed by `impact.assess_risk()` using this explicit,
-documented rule (evaluated top to bottom, first match wins):
-
-- **High** -- a high-risk domain (Authentication or Database) has at least one
-  High-confidence (path-based) finding, **and** the change is large (more
-  than 200 combined added/deleted lines in a single commit) or broad (5 or
-  more files touched in a single commit).
-- **Medium** -- a high-risk domain was detected at all (any confidence), OR a
-  single commit is large/broad on its own, OR three or more distinct
-  engineering domains were affected across the range.
-- **Low** -- none of the above.
-
-`risk.confidence` separately reflects how much of the *evidence behind the
-rating* rests on structural (path-based) signals versus commit-message
-wording or commit counts alone. `risk.reasons` always spells out exactly
-which condition fired and lists the specific commits/domains involved, using
-cautious language ("may affect", "potential impact", "review recommended")
-rather than asserting certainty.
-
-## Generated/Build Artifact Handling
-
-Common generated and build outputs -- `*.egg-info`, `build/`, `dist/`,
-`__pycache__`, `.pytest_cache`, `.mypy_cache`, `.tox`, `node_modules/`,
-`.venv`/`venv`, `*.pyc`, `*.egg`, `*.min.js`, `*.map`, and a few others (see
-`src/excludes.py` for the full list) -- are excluded from hotspot,
-classification, and domain analysis **by default**, but never silently:
-
-- Every excluded file, and the exact pattern that matched it, is listed in
-  `AnalysisResult.excluded_files` and rendered in its own report section
-  ("Excluded Generated/Build Artifacts").
-- A commit whose only changes are generated artifacts is classified as
-  `Build Artifacts` rather than being folded into another category.
-- `--exclude PATTERN` (repeatable) adds extra glob patterns on top of the
-  built-in defaults, e.g. `--exclude "*.generated.json"`.
-- `--include-generated` disables exclusion entirely, so every changed file is
-  treated as substantive.
+1. **What happened?** Commits, authors, files, line churn, activity over time.
+2. **What kind of change was it?** Pattern-based commit classification.
+3. **Which part of the system may be involved?** Heuristic engineering-domain findings with evidence and confidence.
+4. **How much should a reviewer care?** A qualitative, explainable potential-impact rating.
 
 ## Features
 
-- Range-based analysis: `HEAD~10..HEAD`, `main..feature-auth`, and similar Git revision ranges
-- Commit statistics for additions, deletions, and files changed
-- Contributor identification across the selected history window
-- Commit classification into Feature, Bug Fix, Refactor, Documentation, Test, Configuration, Security, and HEADBuild Artifacts
-- Heuristic engineering-domain detection for Authentication, Database, API, Frontend, Tests, and Documentation, each with evidence and a confidence level
-- A qualitative, explainable Low/Medium/High potential-impact rating (see formula above) instead of an opaque numeric score
-- Transparent generated/build artifact detection with a documented, overridable exclusion mechanism
-- HTML dashboard report generation with no JavaScript libraries, with Facts / Detected Changes / Heuristic Interpretation / Potential Impact clearly labeled
-- JSON output (`--json`) for scripting and further processing
-- Strict zero-dependency runtime design using the Python standard library only
+- Analyze a revision or range such as `HEAD`, `HEAD~10..HEAD`, `main..feature`, or `main...feature`
+- Repository statistics: commits, contributors, files changed, insertions, deletions, net lines, merge count
+- Contributor insights: commit/line shares, first/last activity, top areas and files, category mix
+- File and directory hotspots with touch counts, churn, authors, rename history, and lifetimes
+- Activity timelines grouped automatically by day, week, or month
+- Project evolution phases derived from chronological commit slices
+- Commit classification into Feature, Bug Fix, Refactor, Documentation, Test, Configuration, Security, Performance, Build Artifacts, Merge, Revert, and Other
+- Heuristic domain detection for Authentication, Database, API, Frontend, Tests, Documentation, and more, each with evidence and confidence
+- A documented Low/Medium/High potential-impact rating with explicit reasons
+- Branch/revision comparison from the common merge base, including per-side analytics and file impact
+- Fully self-contained HTML dashboards: dark/light theme, print support, charts, filters, sorting, commit drill-down
+- Machine-readable JSON with a versioned schema
+- Transparent generated/build artifact detection: always listed, optionally counted
+- Fast batched Git diffs: two Git processes for regular commits instead of two per commit
 
-## Installation
+## Requirements and installation
 
-1. Ensure Python 3.12+ is installed.
-2. Ensure Git is installed and available on your `PATH`.
-3. Clone the repository and open the project root.
-4. Run the CLI as follows:
+- Python 3.12 or newer
+- Git available on `PATH`
 
-```bash
-python -m src.main analyze HEAD~3..
-python -m src.main stats main..feature-auth
-python -m src.main report HEAD~3..HEAD --html reports/history.html
-python -m src.main version
-```
-
-## Usage Examples
+Install as a command-line tool:
 
 ```bash
-gitlens analyze HEAD~3..HEAD
-gitlens analyze HEAD~3..HEAD --json
-gitlens analyze HEAD~3..HEAD --exclude "*.generated.json"
-gitlens analyze HEAD~3..HEAD --include-generated
-gitlens stats main..feature-auth
-gitlens report main..feature-auth --html reports/history.html --open
+pip install -e .
 gitlens version
 ```
+
+Or run directly from a checkout with no installation:
+
+```bash
+python -m src.main version
+python -m src.main analyze
+```
+
+Both entry points use the same implementation in `src/gitlens_zero/`.
+
+## Usage
+
+```bash
+# Full reachable history from HEAD
+gitlens analyze
+
+# A bounded range
+gitlens analyze HEAD~20..HEAD
+gitlens analyze main..feature-auth --json
+
+# Statistics only
+gitlens stats HEAD~50..HEAD
+
+# Limit a large history to its most recent 200 commits
+gitlens analyze --limit 200
+
+# Add project-specific generated-file patterns
+gitlens analyze --exclude "*.generated.json" --exclude "vendor/**"
+
+# Count generated/build files instead of excluding them (they remain listed)
+gitlens analyze --include-generated
+
+# Standalone HTML report
+gitlens report HEAD --html reports/history.html
+gitlens report HEAD --html reports/history.html --open
+
+# Branch comparison
+gitlens compare main feature-auth
+gitlens compare main feature-auth --json
+gitlens compare main feature-auth --html reports/compare.html --open
+```
+
+Run `gitlens --help` or `gitlens <command> --help` for every option.
+
+### Command reference
+
+| Command | Purpose |
+| --- | --- |
+| `gitlens analyze [RANGE]` | Human-readable analysis, or JSON with `--json` |
+| `gitlens stats [RANGE]` | Compact fact-only statistics |
+| `gitlens report [RANGE] --html PATH` | Self-contained HTML dashboard |
+| `gitlens compare LEFT RIGHT` | Merge-base comparison of two revisions |
+| `gitlens version` | Print the tool version |
+
+Shared options: `--repo PATH`, `--exclude GLOB` (repeatable), `--include-generated`, `--json`. `analyze`, `stats`, and `report` also accept `--limit N`; `report` and `compare` accept `--html PATH` and `--open`.
+
+When `RANGE` is omitted it defaults to `HEAD`, meaning the full history reachable from `HEAD`.
+
+## Analytical model
+
+Every output layer is labelled so a reader never confuses an observation with an inference:
+
+| Layer | Meaning | Examples |
+| --- | --- | --- |
+| **Facts** | Directly observed from Git output | commit count, authors, files changed, additions/deletions, hotspot touches, activity dates |
+| **Detected changes** | Pattern-based classification of message and diff shape | `categories`: Feature, Bug Fix, Documentation, Merge, … |
+| **Heuristic interpretation** | A cautious inference about the system area involved, with evidence and confidence | `domain_findings`: Authentication, Database, API, … |
+| **Potential impact** | A qualitative rating derived from explicit rules over the other layers | `risk`: level, confidence, reasons |
+
+Classification is intentionally conservative. Conventional-commit prefixes take precedence (`docs: fix typo` is Documentation, not Bug Fix). A commit with insufficient evidence becomes `Other` instead of being overclaimed as a Feature. A commit touching only generated artifacts is `Build Artifacts`.
+
+### Merge commits
+
+Merge commits are counted as commits and appear in contributor totals, but their diffs are **not** re-counted in hotspots, domain findings, line totals, or risk. Those changes already belong to the commits on the merged branch. Commit-level detail for a merge shows its first-parent diff.
+
+### Renames
+
+A rename contributes one touch to its **destination** path. The source path is preserved as `old_path` in commit detail and as `renamed_from` on the hotspot, but it is not counted as a second live hotspot.
+
+### Potential-impact formula
+
+`risk.level` is evaluated top to bottom; the first matching rule wins:
+
+- **High** — a high-risk domain (Authentication or Database) has a High-confidence, path-based finding, **and** a commit is large (more than 200 added + deleted lines) or broad (5 or more files).
+- **Medium** — any high-risk domain was detected, **or** a single commit is large/broad, **or** three or more distinct domains were detected.
+- **Low** — none of the above.
+
+`risk.confidence` reflects how much of the evidence is structural (path-based) versus message-only. `risk.reasons` always lists the conditions that fired and the commits/domains involved. The wording stays cautious: "may affect", "potential impact", "review recommended".
+
+## Generated and build artifacts
+
+Common outputs such as `*.egg-info`, `build/`, `dist/`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.tox`, `node_modules/`, `.venv`/`venv`, `*.pyc`, `*.egg`, `*.min.js`, and `*.map` are detected automatically. Detection is never silent:
+
+- Every matched file and its pattern appears in `excluded_files` and in the report's artifact section.
+- Matched files are excluded from substantive aggregates by default.
+- `--include-generated` counts them as substantive while still listing them as matched artifacts.
+- `--exclude PATTERN` adds patterns on top of the built-in defaults.
+
+## HTML reports
+
+`gitlens report` and `gitlens compare --html` produce a single self-contained `.html` file with:
+
+- no external CSS, JavaScript, fonts, images, or network requests
+- a responsive layout with dark/light theme toggle and print styling
+- summary KPIs, risk panel, activity bar chart, category donut, contributor and hotspot tables
+- searchable/sortable, filterable commit history with per-commit file drill-down
+- copy-to-clipboard full commit hashes alongside shortened hashes
+- explicit Fact / Detected / Heuristic / Impact labels on every section
+
+The report can be opened directly from disk and shared without a server.
+
+## JSON output
+
+`--json` emits a stable, versioned document (`"schema_version": 1`). Top-level keys include:
+
+`tool_version`, `generated_at`, `repository`, `repository_name`, `branch`, `head`, `revision_range`, `commit_count`, `merge_commit_count`, `include_generated`, `limit`, `total_files_changed`, `total_insertions`, `total_deletions`, `net_lines`, `contributors`, `contributor_stats`, `categories`, `hotspots`, `file_hotspots`, `changed_areas`, `directory_hotspots`, `domain_findings`, `risk`, `activity`, `evolution`, `summary`, `commits`, `excluded_files`.
+
+`compare --json` returns a document with `left`, `right`, `left_tip`, `right_tip`, `merge_base`, `unrelated`, `left_only_count`, `right_only_count`, full per-side `left_analysis` / `right_analysis`, and `left_only_files` / `right_only_files` / `shared_files` deltas.
+
+Commit-level `files_changed` / `insertions` / `deletions` are raw diff facts (including generated files and a merge's first-parent diff). Aggregate totals, hotspots, contributor line shares, and risk apply the generated-artifact and merge policy described above, so commit rows need not sum to the aggregate KPIs.
 
 ## Architecture
 
 ```text
-Git Repository
+Git repository
       |
-Git CLI (subprocess)
+Git CLI (batched diff-tree + git log)
       |
-Commit Parser (structured, null-byte-delimited)
+Structured parser (NUL/unit-separator delimited)
       |
-Generated/Build Artifact Exclusion (transparent, documented)
++----------------------+-----------------------+
+| Facts                | Detected changes      |
+| metrics, hotspots,   | classifier            |
+| activity, evolution  |                       |
++----------------------+-----------------------+
+| Heuristic domains    | Potential impact      |
+| impact.py            | impact.py             |
++----------------------+-----------------------+
       |
-Classifier (Detected changes)              Impact Engine (Heuristic domains + Potential-impact rating)
-      |                                             |
-      +---------------------+----------------------+
-                             |
-                    Summary Generator (fact-based)
-                             |
-                    CLI + JSON + HTML Report
+Summary + CLI + JSON + self-contained HTML
 ```
 
-## Screenshots Placeholder
+Project layout:
 
-![GitLens Zero Dashboard Placeholder](https://github.com/steam-bell-92/history-summary/blob/1e124e4f8f48fb09478a2dbaaa38f779d195c669/git.png)
+```text
+src/
+  __init__.py            # source-tree marker
+  __main__.py            # python -m src
+  main.py                # python -m src.main (zero-install entry point)
+  gitlens_zero/
+    __init__.py          # version
+    main.py              # console-script entry point
+    cli.py               # argparse, text/JSON output
+    git_engine.py        # orchestration and Git queries
+    utils.py             # Git execution, validation, errors
+    parser.py            # log/diff-tree parsing
+    models.py            # dataclasses and serialization
+    metrics.py           # effective per-commit/total metrics
+    excludes.py          # generated/build artifact patterns
+    classifier.py        # detected commit categories
+    impact.py            # heuristic domains and risk
+    analytics.py         # contributors, hotspots, activity, evolution
+    compare.py           # merge-base branch comparison
+    summary.py           # fact-based narrative
+    html_report.py       # self-contained dashboards
+    analyzer.py          # legacy helper pipeline (not used by the CLI)
+tests/                   # unittest suite and temporary-repo scenarios
+```
 
-## Zero Dependency Explanation
+## Zero-dependency explanation
 
-This project intentionally avoids all third-party runtime packages, including GitPython, Click, Rich, Requests, Pandas, Jinja2, and Flask. Instead, it uses:
+No third-party runtime packages are used. The implementation relies on:
 
-- argparse for command parsing
-- subprocess for Git execution
-- pathlib for file and directory handling
-- re for diff, commit, and path-token parsing
-- fnmatch for generated/build artifact glob matching
-- collections for counting and grouping
-- html for safe HTML escaping
-- dataclasses for typed models
-- json for machine-readable output
-- webbrowser for opening the generated report
-- unittest for testing
+- `argparse` for the CLI
+- `subprocess` for Git execution
+- `pathlib` for paths
+- `re` for message, path, and diff parsing
+- `fnmatch` for artifact globs
+- `collections` for counting and grouping
+- `dataclasses` for typed models
+- `html` for escaping
+- `json` for machine-readable output
+- `datetime`, `calendar`, `math` for timelines and charts
+- `webbrowser` for the optional `--open` flag
+- `unittest` for tests
 
-See `STDLIB.md` for the full dependency-to-stdlib mapping.
+See `STDLIB.md` for the dependency-to-stdlib mapping.
 
 ## Testing
-
-Run the full suite with:
 
 ```bash
 python -m unittest discover -s tests
 ```
 
-Coverage includes: structured Git parsing (renames, deletions, binary files,
-filenames with spaces), invalid/empty revision ranges, generated/build
-artifact detection and exclusion (including `--exclude` and
-`--include-generated`), commit classification (including the `Build
-Artifacts` category), domain-finding confidence levels, the risk formula's
-Low/Medium/High branches, and fact-based summary generation.
+The suite creates disposable Git repositories and covers path/rename parsing, merge non-double-counting, generated-artifact inclusion, classifier precedence, domain confidence, risk branches, analytics aggregation, branch comparison, CLI error handling, and HTML escaping/self-containment.
 
-## Future Roadmap
+## Screenshot
 
-- Add branch comparison summaries
-- Add local SQLite caching for large histories
-- Extend HTML styling and dashboard sections
-- Allow configurable domain pattern sets for project-specific vocabularies
+![GitLens Zero dashboard](git.png)
+
+## Limitations
+
+- Analysis is based on Git metadata and diff shape, not source-code semantics or file contents.
+- Commit categories and domain findings are heuristics. They are labelled as such and should not be treated as authoritative.
+- Binary files count as touches but contribute no line churn.
+- Merge diffs are intentionally excluded from aggregates to avoid double-counting.
+- Very large histories are processed in one pass with batched diffs; there is no persistent cache yet.
+- The legacy `analyzer.py` module is kept for compatibility but is not used by the CLI pipeline.
 
 ## License
 

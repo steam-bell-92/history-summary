@@ -1,6 +1,6 @@
-import unittest
+﻿import unittest
 
-from src.excludes import DEFAULT_EXCLUDE_PATTERNS, is_generated_artifact, matched_exclude_pattern, resolve_patterns
+from src.gitlens_zero.excludes import DEFAULT_EXCLUDE_PATTERNS, is_generated_artifact, matched_exclude_pattern, resolve_patterns
 
 
 class ExcludesTests(unittest.TestCase):

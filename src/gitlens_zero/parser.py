@@ -37,12 +37,33 @@ def parse_structured_git_log_output(output: str) -> list[Commit]:
         fields = record.split(FIELD_SEPARATOR)
         if len(fields) < 4:
             continue
+
+        # The current format is hash, author, email, date, parents, subject.
+        # Older callers/tests may still provide the original four-field shape,
+        # so both are accepted.
+        if len(fields) >= 6:
+            commit_hash = fields[0].strip() or "unknown"
+            author = fields[1].strip() or "Unknown"
+            author_email = fields[2].strip()
+            date = fields[3].strip() or "unknown"
+            parents = fields[4].split()
+            message = fields[5].strip() or "untitled commit"
+        else:
+            commit_hash = fields[0].strip() or "unknown"
+            author = fields[1].strip() or "Unknown"
+            author_email = ""
+            date = fields[2].strip() or "unknown"
+            parents = []
+            message = fields[3].strip() or "untitled commit"
+
         commits.append(
             Commit(
-                hash=fields[0].strip() or "unknown",
-                author=fields[1].strip() or "Unknown",
-                date=fields[2].strip() or "unknown",
-                message=fields[3].strip() or "untitled commit",
+                hash=commit_hash,
+                author=author,
+                author_email=author_email,
+                date=date,
+                parents=parents,
+                message=message,
             )
         )
     return commits
@@ -229,6 +250,115 @@ def merge_file_changes(name_status_changes: list[FileChange], numstat_changes: l
         existing.is_binary = change.is_binary
 
     return list(merged.values())
+
+
+def parse_batch_name_status_output(output: str) -> dict[str, list[FileChange]]:
+    """Parse batched ``git diff-tree --stdin -z --name-status`` output.
+
+    Batched output prefixes each commit's records with its full object ID.
+    Commit IDs are the only 40-character hexadecimal tokens that appear where
+    a status code would otherwise be, so they can be used as record delimiters.
+    """
+    tokens = [token for token in output.split("\0") if token]
+    records: dict[str, list[FileChange]] = {}
+    current: str | None = None
+    index = 0
+
+    while index < len(tokens):
+        token = tokens[index]
+        if _is_commit_hash(token):
+            current = token
+            records.setdefault(current, [])
+            index += 1
+            continue
+
+        if current is None:
+            index += 1
+            continue
+
+        status = token.strip()
+        index += 1
+        if not status:
+            continue
+
+        if status.startswith(("R", "C")):
+            if index + 1 >= len(tokens):
+                break
+            old_path = tokens[index]
+            new_path = tokens[index + 1]
+            index += 2
+            records[current].append(FileChange(path=new_path, old_path=old_path, status=status))
+            continue
+
+        if index >= len(tokens):
+            break
+        path = tokens[index]
+        index += 1
+        records[current].append(FileChange(path=path, status=status))
+
+    return records
+
+
+def parse_batch_numstat_output(output: str) -> dict[str, list[FileChange]]:
+    """Parse batched ``git diff-tree --stdin -z --numstat`` output."""
+    tokens = [token for token in output.split("\0") if token]
+    records: dict[str, list[FileChange]] = {}
+    current: str | None = None
+    index = 0
+
+    while index < len(tokens):
+        token = tokens[index]
+        if _is_commit_hash(token):
+            current = token
+            records.setdefault(current, [])
+            index += 1
+            continue
+
+        if current is None:
+            index += 1
+            continue
+
+        record = token
+        index += 1
+        parts = record.split("\t")
+        if len(parts) < 2:
+            continue
+
+        additions = parse_numstat_value(parts[0])
+        deletions = parse_numstat_value(parts[1])
+
+        if len(parts) >= 3 and parts[2]:
+            path = "\t".join(parts[2:])
+            records[current].append(
+                FileChange(
+                    path=path,
+                    additions=additions,
+                    deletions=deletions,
+                    is_binary=additions < 0 or deletions < 0,
+                )
+            )
+            continue
+
+        if index + 1 >= len(tokens):
+            break
+        old_path = tokens[index]
+        new_path = tokens[index + 1]
+        index += 2
+        records[current].append(
+            FileChange(
+                path=new_path or old_path,
+                old_path=old_path or None,
+                additions=additions,
+                deletions=deletions,
+                is_binary=additions < 0 or deletions < 0,
+            )
+        )
+
+    return records
+
+
+def _is_commit_hash(token: str) -> bool:
+    return len(token) == 40 and all(character in "0123456789abcdefABCDEF" for character in token)
 
 
 def extract_number(text: str, pattern: str) -> int:

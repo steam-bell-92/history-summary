@@ -1,11 +1,11 @@
-import subprocess
+﻿import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from src.git_engine import build_analysis, get_commit_changes
-from src.impact import detect_domain_findings
-from src.models import FileChange
+from src.gitlens_zero.git_engine import build_analysis, get_commit_changes
+from src.gitlens_zero.impact import detect_domain_findings
+from src.gitlens_zero.models import FileChange
 
 
 class GitEngineIntegrationTests(unittest.TestCase):
@@ -43,12 +43,14 @@ class GitEngineIntegrationTests(unittest.TestCase):
             analysis = build_analysis(repo, "HEAD~1..HEAD")
             self.assertEqual(analysis.commit_count, 1)
             self.assertEqual(analysis.commits[0].files_changed, 4)
-            self.assertIn("hello world.txt", analysis.hotspots)
+            self.assertNotIn("hello world.txt", analysis.hotspots)
             self.assertIn("hello renamed.txt", analysis.hotspots)
             self.assertIn("new file.py", analysis.hotspots)
             self.assertIn("(root)", analysis.changed_areas)
             self.assertIn("docs", analysis.changed_areas)
             self.assertEqual(analysis.excluded_files, [])
+            rename = next(change for change in analysis.commits[0].changes if change.old_path == "hello world.txt")
+            self.assertEqual(rename.path, "hello renamed.txt")
 
     def test_invalid_revision_range_raises_instead_of_falling_back(self):
         with tempfile.TemporaryDirectory() as temp_dir:

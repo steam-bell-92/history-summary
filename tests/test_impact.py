@@ -1,7 +1,7 @@
-import unittest
+﻿import unittest
 
-from src.impact import assess_risk, detect_domain_findings, merge_domain_findings
-from src.models import Commit, DomainFinding, FileChange
+from src.gitlens_zero.impact import assess_risk, detect_domain_findings, merge_domain_findings
+from src.gitlens_zero.models import Commit, DomainFinding, FileChange
 
 
 def make_commit(hash_="abc1234", insertions=0, deletions=0, files_changed=0):

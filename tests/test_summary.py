@@ -1,7 +1,7 @@
-import unittest
+﻿import unittest
 
-from src.models import AnalysisResult, Commit
-from src.summary import generate_summary
+from src.gitlens_zero.models import AnalysisResult, Commit
+from src.gitlens_zero.summary import generate_summary
 
 
 def make_commit(hash_, author, insertions, deletions, files_changed):
@@ -56,7 +56,7 @@ class SummaryTests(unittest.TestCase):
         self.assertNotIn("appeared to", summary.lower())
 
     def test_generate_summary_reports_excluded_files_count(self):
-        from src.models import ExcludedFile
+        from src.gitlens_zero.models import ExcludedFile
 
         commits = [make_commit("a1", "Alice", 1, 0, 1)]
         result = AnalysisResult(

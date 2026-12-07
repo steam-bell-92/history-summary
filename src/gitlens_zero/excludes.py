@@ -72,13 +72,21 @@ def is_generated_artifact(path: str, patterns: tuple[str, ...] | list[str] = DEF
     return matched_exclude_pattern(path, patterns) is not None
 
 
+def resolve_detection_patterns(extra_patterns: list[str] | None = None) -> tuple[str, ...]:
+    """Return the patterns used to *detect* generated/build artifacts.
+
+    Detection and inclusion are deliberately separate: a file can be detected
+    as generated and still included in analysis via ``--include-generated``.
+    """
+    return tuple(DEFAULT_EXCLUDE_PATTERNS) + tuple(extra_patterns or ())
+
+
 def resolve_patterns(extra_patterns: list[str] | None, include_generated: bool) -> tuple[str, ...]:
     """Resolve the effective exclusion pattern set from CLI-style options.
 
-    ``include_generated=True`` disables exclusion entirely (returns no
-    patterns), regardless of any extra patterns supplied -- this keeps the
-    override explicit and predictable rather than partially applying it.
+    Kept for backward compatibility. New code should use
+    :func:`resolve_detection_patterns` plus an explicit inclusion policy.
     """
     if include_generated:
         return ()
-    return tuple(DEFAULT_EXCLUDE_PATTERNS) + tuple(extra_patterns or ())
+    return resolve_detection_patterns(extra_patterns)
